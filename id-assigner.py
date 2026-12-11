@@ -10,6 +10,14 @@ def already_has_id(base_name: str, prefix: str) -> bool:
     return base_name.endswith(prefix) or bool(pattern.search(base_name))
 
 
+def strip_existing_id(base_name: str, prefix: str, sep: str) -> str:
+    """Remove a trailing [<sep>]<prefix>[<digits>] label from base_name."""
+    pattern = re.compile(rf"(?:{re.escape(sep)})?{re.escape(prefix)}\d*$")
+    stripped = pattern.sub("", base_name)
+    # Never reduce a name to nothing (e.g., a file that is only "ID-001")
+    return stripped or base_name
+
+
 def split_target_name(path: Path) -> tuple[str, str]:
     """Split a file into (stem, suffix), or treat directories/dot-prefixed files as (name, '')."""
     # Treat directories and leading-dot names without another dot (e.g., ".bashrc") as having no extension
@@ -26,15 +34,24 @@ def next_available_id(
     width: int,
     counter: int,
     reserved_names: set[str],
+    ignore_name: str | None = None,
 ) -> tuple[str, int]:
-    """Find the next ID that does not collide with existing or planned names."""
+    """Find the next ID that does not collide with existing or planned names.
+
+    ignore_name: an existing entry name to leave out of the collision check
+    (the item currently being relabelled, so it doesn't collide with itself).
+    """
     while True:
         id_str = f"{prefix}{counter:0{width}d}"
         counter += 1
         # Check against both the <sep><id_str> marker and exact candidate filename
         marker = f"{sep}{id_str}"
         collision = (
-            any(marker in entry.name for entry in parent.iterdir())
+            any(
+                marker in entry.name
+                for entry in parent.iterdir()
+                if entry.name != ignore_name
+            )
             or any(marker in planned for planned in reserved_names)
         )
         if not collision:
@@ -47,8 +64,10 @@ def rename_targets(
     width: int = 3,
     sep: str = "-",
     dry_run: bool = False,
+    replace: bool = False,
+    start: int = 1,
 ) -> None:
-    counter = 1
+    counter = start
     planned_by_parent: dict[Path, set[str]] = {}
 
     for raw in raw_paths:
@@ -61,15 +80,14 @@ def rename_targets(
         resolved = target.resolve()
         parent = resolved.parent
 
-        if not resolved.is_symlink() and resolved.is_dir():
-            # Re-evaluate via target when dry_run or before rename
-            pass
-
         base, ext = split_target_name(resolved)
 
-        if already_has_id(base, prefix):
-            print(f"[SKIP - already has prefix/ID] {resolved.name}")
-            continue
+        has_id = already_has_id(base, prefix)
+        if has_id:
+            if not replace:
+                print(f"[SKIP - already has prefix/ID] {resolved.name}")
+                continue
+            base = strip_existing_id(base, prefix, sep)
 
         reserved = planned_by_parent.setdefault(parent, set())
         assigned_id, counter = next_available_id(
@@ -80,17 +98,24 @@ def rename_targets(
             width=width,
             counter=counter,
             reserved_names=reserved,
+            ignore_name=resolved.name if has_id else None,
         )
 
         new_name = f"{base}{sep}{assigned_id}{ext}"
         new_path = parent / new_name
+
+        if new_name == resolved.name:
+            print(f"[SKIP - unchanged] {resolved.name}")
+            continue
+
         reserved.add(new_name)
 
+        tag = "REPLACED" if has_id else "RENAMED"
         if dry_run:
             print(f"[DRY-RUN] {resolved.name} -> {new_name}")
         else:
             resolved.rename(new_path)
-            print(f"[RENAMED] {resolved.name} -> {new_name}")
+            print(f"[{tag}] {resolved.name} -> {new_name}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -120,6 +145,19 @@ def parse_args() -> argparse.Namespace:
         help="Separator before the appended ID (default: '-').",
     )
     parser.add_argument(
+        "-r",
+        "--replace",
+        action="store_true",
+        help="Replace an existing label (prefix + digits) instead of skipping the item.",
+    )
+    parser.add_argument(
+        "-s",
+        "--start",
+        type=int,
+        default=1,
+        help="Number to start labelling from (default: 1).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Preview renames without modifying files or folders.",
@@ -132,16 +170,20 @@ def main() -> None:
     if args.width < 1:
         print("Error: --width must be at least 1.", file=sys.stderr)
         sys.exit(2)
+    if args.start < 0:
+        print("Error: --start must be 0 or greater.", file=sys.stderr)
+        sys.exit(2)
     rename_targets(
         raw_paths=args.paths,
         prefix=args.prefix,
         width=args.width,
         sep=args.sep,
         dry_run=args.dry_run,
+        replace=args.replace,
+        start=args.start,
     )
 
 
 if __name__ == "__main__":
     main()
-
 
