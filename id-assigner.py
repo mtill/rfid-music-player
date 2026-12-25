@@ -85,7 +85,7 @@ def rename_targets(
         has_id = already_has_id(base, prefix)
         if has_id:
             if not replace:
-                print(f"[SKIP - already has prefix/ID] {resolved.name}")
+                #print(f"[SKIP - already has prefix/ID] {resolved.name}")
                 continue
             base = strip_existing_id(base, prefix, sep)
 
@@ -105,7 +105,7 @@ def rename_targets(
         new_path = parent / new_name
 
         if new_name == resolved.name:
-            print(f"[SKIP - unchanged] {resolved.name}")
+            #print(f"[SKIP - unchanged] {resolved.name}")
             continue
 
         reserved.add(new_name)
