@@ -1,3 +1,7 @@
+#!/usr/bin/env python3
+# coding=utf-8
+
+
 """Append unique IDs to the names of files and folders.
 
 Settings and the ID counter are kept in a JSON file, the ID assignments in a
@@ -15,8 +19,8 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 
-DEFAULT_DB = Path("id-assigner.json")  # relative to the current working directory
-DEFAULT_SETTINGS = {"prefix": "", "width": 3, "sep": "-", "start": 1, "hidden": False, "recursive": True}
+DEFAULT_CONFIG = Path("id-assigner.json")  # relative to the current working directory
+DEFAULT_SETTINGS = {"prefix": "", "width": 3, "sep": "-", "hidden": False, "recursive": True}
 
 
 def now() -> str:
@@ -89,8 +93,8 @@ def load_config(path: Path) -> tuple[dict, int]:
     for key, default in DEFAULT_SETTINGS.items():
         if type(settings[key]) is not type(default):
             sys.exit(f"Error: setting '{key}' in {path} must be like {json.dumps(default)}.")
-    if settings["width"] < 1 or settings["start"] < 0:
-        sys.exit("Error: 'width' must be at least 1 and 'start' 0 or greater.")
+    if settings["width"] < 1 or number < 0:
+        sys.exit("Error: 'width' must be at least 1 and 'next' 0 or greater.")
     return settings, number
 
 
@@ -117,9 +121,9 @@ def load_records(path: Path) -> dict[str, Record]:
 
 def load_database(path: Path, dry_run: bool) -> Database:
     if path.suffix.lower() == ".csv":
-        sys.exit("Error: --db must name the JSON file, not the CSV file.")
+        sys.exit("Error: --config must name the JSON file, not the CSV file.")
     settings, number = load_config(path)
-    db = Database(path, settings, max(number, settings["start"]), {})
+    db = Database(path, settings, number, {})
     db.records = load_records(db.csv_path)
 
     # Never reissue a listed number, even if the counter was lost
@@ -159,8 +163,8 @@ def strip_label(stem: str, settings: dict) -> str:
 def collect(roots: list[str], db: Database) -> list[Path]:
     """Return every target, parents before children. Symlinks are never touched."""
     excluded = {db.path, db.csv_path, Path(__file__).resolve()}
-    # Also skip databases left by runs from other folders
-    excluded_names = {DEFAULT_DB.name, DEFAULT_DB.with_suffix(".csv").name}
+    # Also skip config and CSV files left by runs from other folders
+    excluded_names = {DEFAULT_CONFIG.name, DEFAULT_CONFIG.with_suffix(".csv").name}
     found: dict[Path, None] = {}  # ordered, no duplicates
 
     def add(path: Path) -> None:
@@ -291,7 +295,7 @@ def parse_args() -> argparse.Namespace:
         "Settings are in the JSON file, assignments in the CSV file of the same name."
     )
     parser.add_argument("paths", nargs="+", help="Files or folders to process.")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"JSON file (default: ./{DEFAULT_DB}).")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help=f"JSON config file (default: ./{DEFAULT_CONFIG}).")
     parser.add_argument("-r", "--replace", action="store_true", help="Give labelled items a new ID.")
     parser.add_argument("--dry-run", action="store_true", help="Preview without changing anything.")
     return parser.parse_args()
@@ -299,7 +303,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    db = load_database(args.db.expanduser().resolve(), args.dry_run)
+    db = load_database(args.config.expanduser().resolve(), args.dry_run)
     targets = collect(args.paths, db)
     register_existing(targets, db)  # first, so items found elsewhere keep their row
     remove_deleted(db, args.dry_run)

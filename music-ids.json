@@ -1,9 +1,8 @@
 {
   "settings": {
-    "prefix": "ID",
+    "prefix": "lirc",
     "width": 3,
     "sep": "-",
-    "start": 1,
     "hidden": false,
     "recursive": true
   },
